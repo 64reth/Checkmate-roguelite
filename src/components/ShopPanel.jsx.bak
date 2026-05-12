@@ -1,0 +1,38 @@
+import React from 'react';
+import { PHASES } from '../game/constants.js';
+import { getVisibleShopOffers } from '../game/shop.js';
+
+export default function ShopPanel({ state, onBuy, onContinue }) {
+  if (state.phase !== PHASES.shop) return null;
+
+  const offers = getVisibleShopOffers(state.run);
+  const coins = state.run.coins ?? 0;
+
+  return (
+    <section className="shop-panel" aria-label="Shop">
+      <div className="shop-header">
+        <div>
+          <span>Supply Shop</span>
+          <strong>{coins} coins</strong>
+        </div>
+        <button type="button" onClick={onContinue}>Continue</button>
+      </div>
+
+      <div className="shop-offers">
+        {offers.map((item) => {
+          const affordable = coins >= item.price;
+          return (
+            <article key={item.id} className={`shop-card ${affordable ? '' : 'locked'}`}>
+              <span>{item.type}</span>
+              <strong>{item.name}</strong>
+              <p>{item.text}</p>
+              <button type="button" disabled={!affordable} onClick={() => onBuy(item.id)}>
+                Buy {item.price}
+              </button>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
