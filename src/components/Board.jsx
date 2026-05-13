@@ -1,11 +1,13 @@
 import React from 'react';
 import { buildBoard } from '../game/board.js';
+import { getCrushThreatCells } from '../game/spawning.js';
 import Cell from './Cell.jsx';
 
 export default function Board({ state, selectedMoves, selectedRoutes, deployableCells, selectablePieceIds, onCellClick, onPieceClick, onPieceHover, onPieceLeave }) {
   const board = buildBoard(state.pieces);
   const lastMovePieceId = state.lastMove?.pieceId;
   const lastTarget = state.lastMove?.to;
+  const crushThreatCells = getCrushThreatCells(state.pieces);
 
   const recommendedRoute = selectedRoutes.find((route) => route.recommended) ?? selectedRoutes[0] ?? null;
 
@@ -18,6 +20,7 @@ export default function Board({ state, selectedMoves, selectedRoutes, deployable
           const routePreview = getRoutePreview(selectedRoutes, rowIndex, colIndex);
           const deployable = deployableCells.find((cell) => cell.row === rowIndex && cell.col === colIndex);
           const voided = (state.voidCells ?? []).some((cell) => cell.row === rowIndex && cell.col === colIndex);
+          const crushThreat = crushThreatCells.some((cell) => cell.row === rowIndex && cell.col === colIndex);
           const isLastTarget = lastTarget?.row === rowIndex && lastTarget?.col === colIndex;
 
           return (
@@ -32,6 +35,7 @@ export default function Board({ state, selectedMoves, selectedRoutes, deployable
               routePreview={routePreview}
               deployable={deployable}
               voided={voided}
+              crushThreat={crushThreat}
               lastMove={isLastTarget || piece?.id === lastMovePieceId}
               onCellClick={onCellClick}
               onPieceClick={onPieceClick}

@@ -1,7 +1,7 @@
 import React from 'react';
 import Piece from './Piece.jsx';
 
-export default function Cell({ row, col, piece, selected, selectable, legalMove, routePreview, deployable, voided, lastMove, onCellClick, onPieceClick, onPieceHover, onPieceLeave }) {
+export default function Cell({ row, col, piece, selected, selectable, legalMove, routePreview, deployable, voided, crushThreat, lastMove, onCellClick, onPieceClick, onPieceHover, onPieceLeave }) {
   const dark = (row + col) % 2 === 1;
   const classes = [
     'cell',
@@ -13,6 +13,7 @@ export default function Cell({ row, col, piece, selected, selectable, legalMove,
     routePreview?.endpoint?.recommended ? 'recommended-route' : '',
     deployable ? 'deployable' : '',
     voided ? 'voided' : '',
+    crushThreat ? 'crush-threat' : '',
     lastMove ? 'last-target' : '',
   ]
     .filter(Boolean)
@@ -38,6 +39,7 @@ export default function Cell({ row, col, piece, selected, selectable, legalMove,
         </span>
       )}
       {deployable && <span className="deploy-ring" />}
+      {crushThreat && <span className="crush-warning">Crush</span>}
       {piece && (
         <span
           className="piece-hitbox"

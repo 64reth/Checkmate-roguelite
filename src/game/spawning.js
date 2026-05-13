@@ -219,6 +219,14 @@ export function rescuePlayerLock(state) {
   return state;
 }
 
+export function getCrushThreatCells(pieces) {
+  return pieces
+    .filter(isBasicEnemySoldier)
+    .map((soldier) => ({ row: soldier.row + 1, col: soldier.col, sourceId: soldier.id }))
+    .filter((cell) => cell.row >= 0 && cell.row < BOARD_SIZE)
+    .filter((cell) => getPieceAt(pieces, cell.row, cell.col)?.owner === PLAYERS.player);
+}
+
 function getComboReinforcementCount(captureCount) {
   if (captureCount >= 4) return 5;
   if (captureCount >= 3) return 4;
@@ -423,30 +431,46 @@ function nextSeedValue(seed) {
 
 export function advanceEnemySoldiersAfterPlayerTurn(state) {
   let pieces = state.pieces.map((piece) => ({ ...piece }));
+  let crushes = 0;
+  let shieldBreaks = 0;
 
   const soldiers = pieces
     .filter((piece) => piece.owner === PLAYERS.enemy && !piece.king)
     .sort((a, b) => b.row - a.row);
 
   for (const soldier of soldiers) {
-    if (soldier.row >= BOARD_SIZE - 1) {
-      soldier.king = true;
-      soldier.promotedByPressure = true;
+    const liveSoldier = pieces.find((piece) => piece.id === soldier.id);
+    if (!liveSoldier) continue;
+
+    if (liveSoldier.row >= BOARD_SIZE - 1) {
+      liveSoldier.king = true;
+      liveSoldier.promotedByPressure = true;
       continue;
     }
 
-    const targetRow = soldier.row + 1;
-    const occupied = pieces.some(
-      (piece) => piece.id !== soldier.id && piece.row === targetRow && piece.col === soldier.col,
-    );
+    const targetRow = liveSoldier.row + 1;
+    const occupant = pieces.find((piece) => piece.id !== liveSoldier.id && piece.row === targetRow && piece.col === liveSoldier.col);
 
-    if (!occupied) {
-      soldier.row = targetRow;
+    if (occupant?.owner === PLAYERS.player && isBasicEnemySoldier(liveSoldier)) {
+      if (occupant.shielded) {
+        pieces = pieces.map((piece) => (piece.id === occupant.id ? { ...piece, shielded: false, shieldFlash: true } : piece));
+        shieldBreaks += 1;
+      } else {
+        pieces = pieces
+          .filter((piece) => piece.id !== occupant.id)
+          .map((piece) => (piece.id === liveSoldier.id ? { ...piece, row: targetRow, col: liveSoldier.col, crushFlash: true } : piece));
+        crushes += 1;
+      }
+      continue;
     }
 
-    if (soldier.row >= BOARD_SIZE - 1) {
-      soldier.king = true;
-      soldier.promotedByPressure = true;
+    if (!occupant) {
+      liveSoldier.row = targetRow;
+    }
+
+    if (liveSoldier.row >= BOARD_SIZE - 1) {
+      liveSoldier.king = true;
+      liveSoldier.promotedByPressure = true;
     }
   }
 
@@ -454,6 +478,10 @@ export function advanceEnemySoldiersAfterPlayerTurn(state) {
     ...state,
     pieces,
     voidCells: [],
-    message: `${state.message} Enemy soldiers advance.`,
+    message: `${state.message} Enemy soldiers advance.${shieldBreaks > 0 ? ` ${shieldBreaks} shield blocked the crush.` : ''}${crushes > 0 ? ` ${crushes} piece crushed by basic soldiers.` : ''}`,
   };
+}
+
+function isBasicEnemySoldier(piece) {
+  return piece?.owner === PLAYERS.enemy && !piece.king && (piece.type ?? 'soldier') === 'soldier';
 }

@@ -162,5 +162,7 @@ export function applyMove(pieces, move, modifiers = {}) {
     pieces: nextPieces,
     promoted,
     followUpCaptures,
+    shieldBlocked: Boolean(shieldAbsorbsCapture),
+    capturedRemoved: Boolean(move.capturedPieceId && !shieldAbsorbsCapture),
   };
 }

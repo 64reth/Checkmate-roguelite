@@ -374,12 +374,13 @@ export function advanceEnemyQueue(state) {
 
   const capturedPiece = move.capturedPieceId ? getPieceById(state.pieces, move.capturedPieceId) : null;
   const moved = applyMove(state.pieces, move);
-  const captures = state.enemyQueue.captures + (move.type === 'capture' ? 1 : 0);
+  const shieldBlocked = Boolean(moved.shieldBlocked);
+  const captures = state.enemyQueue.captures + (move.type === 'capture' && !shieldBlocked ? 1 : 0);
   let next = {
     ...state,
     pieces: moved.pieces,
     voidCells: [],
-    lastMove: { ...move, owner: PLAYERS.enemy, comboLevel: captures },
+    lastMove: { ...move, owner: PLAYERS.enemy, comboLevel: captures, shieldBlocked },
     enemyQueue:
       remainingMoves.length > 0
         ? {
@@ -396,13 +397,17 @@ export function advanceEnemyQueue(state) {
     eventId: state.eventId + 1,
     message:
       remainingMoves.length > 0
-        ? `Enemy jump ${state.enemyQueue.completed + 1}/${state.enemyQueue.total}.`
-        : move.type === 'capture'
+        ? shieldBlocked
+          ? `Enemy jump ${state.enemyQueue.completed + 1}/${state.enemyQueue.total}. Shield blocks the hit.`
+          : `Enemy jump ${state.enemyQueue.completed + 1}/${state.enemyQueue.total}.`
+        : shieldBlocked
+          ? 'Shield blocks the capture. Your turn.'
+          : move.type === 'capture'
           ? 'Enemy hit lands. Your turn.'
           : 'Enemy line advances. Your turn.',
   };
 
-  if (move.type === 'capture') {
+  if (move.type === 'capture' && !shieldBlocked) {
     next = applyBacklineRelic(next, capturedPiece);
   }
 

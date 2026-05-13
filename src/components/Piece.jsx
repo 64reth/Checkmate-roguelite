@@ -9,6 +9,8 @@ export default function Piece({ piece, selected, selectable, lastMove }) {
     piece.type ?? 'soldier',
     piece.king ? 'king' : '',
     piece.fresh ? 'fresh' : '',
+    piece.shieldFlash ? 'shield-break' : '',
+    piece.crushFlash ? 'crush-hit' : '',
     selected ? 'selected' : '',
     selectable ? 'selectable' : '',
     lastMove ? 'last-move' : '',
