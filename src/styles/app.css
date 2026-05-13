@@ -2354,3 +2354,60 @@ button {
     min-height: 48px;
   }
 }
+.modifier-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px;
+  border: 2px solid rgba(255, 211, 79, 0.42);
+  border-radius: 4px;
+  background:
+    linear-gradient(90deg, rgba(255, 211, 79, 0.14), transparent 70%),
+    rgba(9, 10, 18, 0.72);
+}
+
+.modifier-strip abbr {
+  padding: 5px 7px;
+  border: 1px solid rgba(255, 211, 79, 0.62);
+  border-radius: 3px;
+  color: var(--gold);
+  font-size: 0.66rem;
+  font-weight: 950;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.error-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #090a12;
+  color: var(--cream);
+}
+
+.error-panel {
+  width: min(560px, 92vw);
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+  border: 3px solid var(--red);
+  background: var(--panel);
+  box-shadow: 0 0 40px rgba(240, 68, 82, 0.35);
+}
+
+.error-panel h1 {
+  margin: 0;
+  font-size: 2.2rem;
+  text-transform: uppercase;
+}
+
+.error-panel p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.error-panel button {
+  min-height: 46px;
+  font-weight: 950;
+  text-transform: uppercase;
+}

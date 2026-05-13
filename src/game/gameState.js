@@ -1,3 +1,4 @@
+import { getActiveNodeModifiers, getModifierFormationBonus } from './nodeModifiers.js';
 import { createStartingPieces, getPieceById, getStartingFormation } from './board.js';
 import { PHASES, PLAYERS } from './constants.js';
 import { createInitialArmy, deployReservePiece, getDeployableCells as getArmyDeployableCells, hydrateArmy, canSelectReserve } from './army.js';
@@ -57,10 +58,13 @@ import {
 
 export function createInitialGameState(seed = 17) {
   const run = createRunState(normalizeSeed(seed));
-  const formation = getStartingFormation(run.spawnSeed);
-  const formationsThisWave = getFormationsForWave(run.wave);
-  const activeFormationId = `w${run.wave}-f1`;
-  const roundRun = prepareCombatRoundRun(run, getCurrentNode(run));
+const roundRun = prepareCombatRoundRun(run, getCurrentNode(run));
+const formation = getStartingFormation(roundRun.spawnSeed);
+const formationsThisWave = Math.max(
+  1,
+  getFormationsForWave(roundRun.wave) + getModifierFormationBonus(getActiveNodeModifiers(roundRun)),
+);
+const activeFormationId = `w${roundRun.wave}-f1`;
 
   return evaluateState({
     pieces: applyEncounterSetup(tagFormation(createStartingPieces(run.spawnSeed), activeFormationId), roundRun),
@@ -569,7 +573,7 @@ function startCombatNode(state, run, node) {
     },
     node,
   );
-  const formationsThisWave = getFormationsForWave(combatRun.wave);
+  const formationsThisWave = Math.max(1, getFormationsForWave(combatRun.wave) + getModifierFormationBonus(getActiveNodeModifiers(combatRun)));
   const activeFormationId = `w${combatRun.wave}-f1`;
   const formation = getStartingFormation(combatRun.spawnSeed);
 

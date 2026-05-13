@@ -92,10 +92,9 @@ export default function App() {
   }
 
   function handleRestart() {
-    const nextState = createInitialGameState(Date.now());
-    window.localStorage.setItem(RUN_STORAGE_KEY, JSON.stringify({ ...nextState, version: RUN_STORAGE_VERSION }));
-    setState(nextState);
-  }
+  window.localStorage.removeItem(RUN_STORAGE_KEY);
+  window.location.reload();
+}
 
   return (
     <main className={[
@@ -130,9 +129,9 @@ export default function App() {
           onBuy={(itemId) => setState((current) => buyShopItem(current, itemId))}
           onContinue={() => setState((current) => continueFromShop(current))}
         />
-        {state.phase === PHASES.lost && <GameOverPanel state={state} onRetry={handleRestart} />}
       </section>
       <BattleHUD state={state} onRestart={handleRestart} />
+      {state.phase === PHASES.lost && <GameOverPanel state={state} onRetry={handleRestart} />}
     </main>
   );
 }

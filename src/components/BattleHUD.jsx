@@ -6,6 +6,7 @@ import { getEnemyCap } from '../game/spawning.js';
 import { getRelicById } from '../game/shop.js';
 import { deploymentsRemaining } from '../game/army.js';
 import { getCurrentNode } from '../game/progression.js';
+import { getActiveNodeModifiers } from '../game/nodeModifiers.js';
 
 export default function BattleHUD({ state, onRestart }) {
   const run = state.run ?? { wave: 1, pressure: 1, momentum: 0, perks: [] };
@@ -17,6 +18,7 @@ export default function BattleHUD({ state, onRestart }) {
   const armyCap = state.army?.armyCap ?? playerCount + reserveCount;
   const perks = run.perks.map(getPerkById).filter(Boolean);
   const relics = (run.relics ?? []).map(getRelicById).filter(Boolean);
+  const nodeModifiers = getActiveNodeModifiers(run);
   const queuedReinforcements = run.queuedReinforcements ?? 0;
   const incomingLabel =
     queuedReinforcements > 0 ? (run.reinforcementDelay > 0 ? `${queuedReinforcements} next` : `${queuedReinforcements} ready`) : '0';
@@ -63,6 +65,14 @@ export default function BattleHUD({ state, onRestart }) {
         <div><span>Node</span><strong>{currentNode?.label ?? 'Done'}</strong></div>
         <div><span>Forms</span><strong>{formationsRemaining}</strong></div>
       </div>
+
+      {nodeModifiers.length > 0 && (
+        <div className="modifier-strip">
+          {nodeModifiers.map((modifier) => (
+            <abbr key={modifier.id} title={modifier.description}>{modifier.name}</abbr>
+          ))}
+        </div>
+      )}
 
       <p className={`battle-message ${state.phase !== PHASES.playing ? 'ended' : ''}`}>{state.message}</p>
 

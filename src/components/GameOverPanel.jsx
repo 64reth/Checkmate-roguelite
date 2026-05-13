@@ -30,7 +30,21 @@ export default function GameOverPanel({ state, onRetry }) {
             <strong>{nodesCleared}</strong>
           </div>
         </div>
-        <button type="button" onClick={onRetry}>Retry Run</button>
+        <button
+  type="button"
+  onPointerDown={(event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onRetry();
+  }}
+  onClick={(event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onRetry();
+  }}
+>
+  Retry Run
+</button>
       </section>
     </div>
   );
