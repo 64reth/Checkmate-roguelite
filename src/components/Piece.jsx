@@ -8,6 +8,7 @@ export default function Piece({ piece, selected, selectable, lastMove }) {
     piece.owner,
     piece.type ?? 'soldier',
     piece.king ? 'king' : '',
+    piece.fresh ? 'fresh' : '',
     selected ? 'selected' : '',
     selectable ? 'selectable' : '',
     lastMove ? 'last-move' : '',
@@ -19,6 +20,7 @@ export default function Piece({ piece, selected, selectable, lastMove }) {
     <div className={classes} aria-label={`${piece.owner}${piece.king ? ' king' : ''}`}>
       <span>{getPieceGlyph(piece)}</span>
       {piece.shielded && <i />}
+      {piece.owner === 'enemy' && piece.type === 'bomber' && <b>{piece.fuse ?? 3}</b>}
     </div>
   );
 }

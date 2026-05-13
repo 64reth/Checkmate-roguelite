@@ -7,6 +7,7 @@ export const PLAYERS = {
 
 export const PHASES = {
   playing: 'playing',
+  roundClear: 'roundClear',
   reward: 'reward',
   shop: 'shop',
   won: 'won',

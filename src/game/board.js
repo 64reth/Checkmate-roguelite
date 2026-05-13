@@ -181,7 +181,15 @@ export function createEmptyBoard() {
 }
 
 export function createPiece(id, owner, row, col, king = false, type = 'soldier') {
-  return { id, owner, row, col, king, type };
+  return {
+    id,
+    owner,
+    row,
+    col,
+    king,
+    type,
+    ...(type === 'bomber' ? { fuse: 3 } : {}),
+  };
 }
 
 export function getStartingFormation(seed = 17) {
@@ -190,14 +198,27 @@ export function getStartingFormation(seed = 17) {
 
 export function generateStartingBoard(seed = 17) {
   const formation = getStartingFormation(seed);
+  const playerStarters = choosePlayerStarters(formation.players);
   return [
     ...formation.enemies.map(([row, col, type = 'soldier', king = false], index) =>
       createPiece(`e${index + 1}`, PLAYERS.enemy, row, col, king, type),
     ),
-    ...formation.players.map(([row, col, type = 'soldier', king = false], index) =>
+    ...playerStarters.map(([row, col, type = 'soldier', king = false], index) =>
       createPiece(`p${index + 1}`, PLAYERS.player, row, col, king, type),
     ),
   ];
+}
+
+function choosePlayerStarters(players) {
+  const scout = players.find(([, , type]) => type === 'scout') ?? players[0];
+  const tool = players.find(([, , type]) => type === 'lancer') ?? players.find(([, , type]) => type === 'broker') ?? players[1];
+  const power =
+    players.find((piece) => piece[3] === true && piece !== scout && piece !== tool) ??
+    players.find(([, , type]) => ['broker', 'bulwark'].includes(type) && type !== tool?.[2]) ??
+    players.find((piece) => piece !== scout && piece !== tool) ??
+    players[2];
+
+  return [scout, tool, power].filter(Boolean).slice(0, 3);
 }
 
 export function createStartingPieces(seed = 17) {

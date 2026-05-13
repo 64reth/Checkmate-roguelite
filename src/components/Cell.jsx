@@ -1,7 +1,7 @@
 import React from 'react';
 import Piece from './Piece.jsx';
 
-export default function Cell({ row, col, piece, selected, selectable, legalMove, routePreview, deployable, lastMove, onCellClick, onPieceClick, onPieceHover, onPieceLeave }) {
+export default function Cell({ row, col, piece, selected, selectable, legalMove, routePreview, deployable, voided, lastMove, onCellClick, onPieceClick, onPieceHover, onPieceLeave }) {
   const dark = (row + col) % 2 === 1;
   const classes = [
     'cell',
@@ -12,6 +12,7 @@ export default function Cell({ row, col, piece, selected, selectable, legalMove,
     routePreview?.endpoint ? 'route-endpoint' : '',
     routePreview?.endpoint?.recommended ? 'recommended-route' : '',
     deployable ? 'deployable' : '',
+    voided ? 'voided' : '',
     lastMove ? 'last-target' : '',
   ]
     .filter(Boolean)
@@ -32,7 +33,7 @@ export default function Cell({ row, col, piece, selected, selectable, legalMove,
       {legalMove && <span className="move-ring" />}
       {routePreview?.endpoint && (
         <span className="route-badge">
-          {routePreview.endpoint.comboLength}x +{routePreview.endpoint.estimatedScore} C{routePreview.endpoint.estimatedCoins} M
+          +{routePreview.endpoint.comboLength} → {routePreview.endpoint.projectedStreak}x +{routePreview.endpoint.estimatedScore} C{routePreview.endpoint.estimatedCoins} M
           {routePreview.endpoint.estimatedMomentum}
         </span>
       )}
@@ -46,6 +47,10 @@ export default function Cell({ row, col, piece, selected, selectable, legalMove,
           onBlur={() => onPieceLeave?.()}
           onClick={(event) => {
             event.stopPropagation();
+            if (routePreview?.endpoint) {
+              onCellClick(row, col);
+              return;
+            }
             onPieceClick(piece.id);
           }}
         >

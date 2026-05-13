@@ -9,65 +9,152 @@ export const RELICS = [
     id: 'crown-purse',
     name: 'Crown Purse',
     type: 'relic',
-    price: 9,
+    rarity: 'common',
+    price: 24,
     text: 'Kings earn +1 coin on capture.',
   },
   {
     id: 'chain-fund',
     name: 'Chain Fund',
     type: 'relic',
-    price: 12,
+    rarity: 'rare',
+    price: 38,
     text: 'Every 3+ capture chain gives +5 coins.',
   },
   {
     id: 'reinforced-backline',
     name: 'Reinforced Backline',
     type: 'relic',
-    price: 14,
+    rarity: 'rare',
+    price: 42,
     text: 'First piece lost each wave returns to reserve.',
   },
   {
     id: 'blood-interest',
     name: 'Blood Interest',
     type: 'relic',
-    price: 11,
-    text: 'Combo multiplier increases coin payout.',
+    rarity: 'rare',
+    price: 36,
+    text: 'Streak rewards score +25%. Coin bonus capped at +3 per chain.',
   },
   {
     id: 'reserve-drill',
     name: 'Reserve Drill',
     type: 'relic',
-    price: 10,
-    text: 'First deployment each wave gives +1 momentum.',
+    rarity: 'common',
+    price: 26,
+    text: 'First deployment each wave gives +2 momentum and +1 coin.',
   },
   {
     id: 'swarm-tax',
     name: 'Swarm Tax',
     type: 'relic',
-    price: 8,
+    rarity: 'common',
+    price: 22,
     text: 'When reinforcements enter, gain 1 coin per enemy.',
   },
   {
     id: 'sidewinder',
     name: 'Sidewinder',
     type: 'relic',
-    price: 15,
-    text: 'Player pieces can chain horizontal captures with diagonal jumps.',
+    rarity: 'rare',
+    price: 40,
+    text: 'Horizontal and vertical captures grant +1 streak and +1 coin.',
+  },
+  {
+    id: 'deadman-trigger',
+    name: 'Deadman Trigger',
+    type: 'relic',
+    rarity: 'rare',
+    price: 35,
+    text: 'Bombers explode when captured.',
+  },
+  {
+    id: 'remote-detonator',
+    name: 'Remote Detonator',
+    type: 'relic',
+    rarity: 'rare',
+    price: 34,
+    text: 'Detonate one bomber manually each wave. TODO: add battle UI trigger.',
+  },
+  {
+    id: 'vertical-doctrine',
+    name: 'Vertical Doctrine',
+    type: 'relic',
+    rarity: 'common',
+    price: 24,
+    text: 'Vertical captures grant +1 coin once per route.',
+  },
+  {
+    id: 'fresh-blood',
+    name: 'Fresh Blood',
+    type: 'relic',
+    rarity: 'rare',
+    price: 40,
+    text: 'Fresh deployed pieces gain +2 streak on first capture.',
+  },
+  {
+    id: 'chain-relay',
+    name: 'Chain Relay',
+    type: 'relic',
+    rarity: 'rare',
+    price: 44,
+    text: 'Deploying after a capture keeps streak alive and boosts the next fresh capture.',
+  },
+  {
+    id: 'war-chest',
+    name: 'War Chest',
+    type: 'relic',
+    rarity: 'common',
+    price: 28,
+    text: 'Deploying a reserve piece gives +2 coins once per wave.',
+  },
+  {
+    id: 'reinforcement-doctrine',
+    name: 'Reinforcement Doctrine',
+    type: 'relic',
+    rarity: 'rare',
+    price: 48,
+    text: '+1 deployment per wave.',
+  },
+  {
+    id: 'rotating-line',
+    name: 'Rotating Line',
+    type: 'relic',
+    rarity: 'common',
+    price: 26,
+    text: 'First deployed piece each wave gains shield.',
+  },
+  {
+    id: 'crownbreaker',
+    name: 'Crownbreaker',
+    type: 'relic',
+    rarity: 'rare',
+    price: 46,
+    text: 'Capturing enemy kings grants bonus score and refunds 1 deployment.',
+  },
+  {
+    id: 'chain-reaction',
+    name: 'Chain Reaction',
+    type: 'relic',
+    rarity: 'legendary',
+    price: 68,
+    text: 'Bomber explosions can trigger nearby bombers.',
   },
 ];
 
 const RECRUITS = [
-  { id: 'basic-piece', name: 'Basic Piece', type: 'recruit', pieceType: 'soldier', price: 4, text: 'Add a reliable chain base to reserve.' },
-  { id: 'scout-recruit', name: 'Scout', type: 'recruit', pieceType: 'scout', price: 7, text: 'Backward captures create flexible routes.' },
-  { id: 'lancer-recruit', name: 'Lancer', type: 'recruit', pieceType: 'lancer', price: 8, text: 'Vault landings open longer chain angles.' },
-  { id: 'broker-recruit', name: 'Broker', type: 'recruit', pieceType: 'broker', price: 9, text: 'Captures convert pressure into score.' },
-  { id: 'king-candidate', name: 'King Candidate', type: 'recruit', pieceType: 'soldier', king: true, price: 12, text: 'A crowned recruit ready for wild routes.' },
-  { id: 'bomber-recruit', name: 'Bomber', type: 'recruit', pieceType: 'bomber', price: 10, text: 'A volatile recruit for future explosive builds.' },
+  { id: 'basic-piece', name: 'Basic Piece', type: 'recruit', rarity: 'common', pieceType: 'soldier', price: 12, text: 'Add a reliable chain base to reserve.' },
+  { id: 'scout-recruit', name: 'Scout', type: 'recruit', rarity: 'common', pieceType: 'scout', price: 14, text: 'Backward captures create flexible routes.' },
+  { id: 'lancer-recruit', name: 'Lancer', type: 'recruit', rarity: 'rare', pieceType: 'lancer', price: 18, text: 'Vault landings open longer chain angles.' },
+  { id: 'broker-recruit', name: 'Broker', type: 'recruit', rarity: 'rare', pieceType: 'broker', price: 20, text: 'Captures convert pressure into score.' },
+  { id: 'king-candidate', name: 'King Candidate', type: 'recruit', rarity: 'legendary', pieceType: 'soldier', king: true, price: 30, text: 'A crowned recruit ready for wild routes.' },
+  { id: 'bomber-recruit', name: 'Bomber', type: 'recruit', rarity: 'rare', pieceType: 'bomber', price: 22, text: 'A volatile recruit for explosive builds.' },
 ];
 
 const CONSUMABLES = [
-  { id: 'rally-token', name: 'Rally Token', type: 'consumable', price: 5, text: 'Gain +2 momentum now.' },
-  { id: 'signal-flare', name: 'Signal Flare', type: 'consumable', price: 6, text: 'Reduce threat and delay one incoming reinforcement.' },
+  { id: 'rally-token', name: 'Rally Token', type: 'consumable', rarity: 'common', price: 10, text: 'Gain +2 momentum now.' },
+  { id: 'signal-flare', name: 'Signal Flare', type: 'consumable', rarity: 'common', price: 12, text: 'Reduce threat and delay one incoming reinforcement.' },
 ];
 
 export function createShopRunState() {
@@ -79,6 +166,11 @@ export function createShopRunState() {
     lastShopFrontline: 0,
     firstDeploymentThisWave: false,
     backlineSavedThisWave: false,
+    deploymentsUsed: 0,
+    deploymentsPerWave: 1,
+    warChestClaimed: false,
+    chainRelayPrimed: false,
+    lastActionCapture: false,
   };
 }
 
@@ -116,7 +208,7 @@ export function openShop(state) {
       shopCount: (state.run.shopCount ?? 0) + 1,
       lastShopFrontline: state.run.frontlineAdvances ?? 0,
     },
-    message: 'Frontline stall. Spend coins, then push back into the swarm.',
+    message: state.message ?? 'Shop node reached. Spend coins, then push back into the quota chase.',
   };
 }
 
@@ -125,14 +217,19 @@ export function closeShop(state) {
     ...state,
     phase: 'playing',
     run: { ...state.run, shopOffers: [] },
-    message: 'Shop closed. The frontline keeps marching.',
+    message: 'Shop closed. The next node begins.',
   };
 }
 
 export function createShopOffers(run = {}, count = 5) {
-  const pool = getShopPool(run);
+  const pool = createWeightedShopPool(run);
   const seed = (run.spawnSeed ?? 17) + (run.shopCount ?? 0) * 101 + (run.coins ?? 0) * 7;
-  return seededShuffle(pool, seed).slice(0, count);
+  const seen = new Set();
+  return seededShuffle(pool, seed).filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  }).slice(0, count);
 }
 
 export function getVisibleShopOffers(run = {}) {
@@ -157,20 +254,33 @@ export function purchaseShopItem(state, itemId) {
 
 export function getCaptureCoinReward(state, move, comboLevel) {
   const mover = state.pieces.find((piece) => piece.id === move.pieceId);
-  let coins = 1;
+  let coins = comboLevel >= 5 ? 2 : 1;
 
+  if (mover?.fresh) coins += 1;
   if (hasRelic(state.run, 'crown-purse') && mover?.king) coins += 1;
-  if (hasRelic(state.run, 'blood-interest')) coins += Math.max(0, comboLevel - 1);
+  if (hasRelic(state.run, 'sidewinder') && isOrthogonalCapture(move)) coins += 1;
+  if (hasRelic(state.run, 'vertical-doctrine') && isVerticalCapture(move) && !state.run.verticalDoctrineClaimed) coins += 1;
 
   return coins;
 }
 
-export function getChainCoinBonus(state, captureCount) {
+export function getCaptureStreakBonus(state, move) {
+  let bonus = hasRelic(state.run, 'sidewinder') && isOrthogonalCapture(move) ? 1 : 0;
+  const mover = state.pieces.find((piece) => piece.id === move.pieceId);
+  if (mover?.fresh) {
+    bonus += hasRelic(state.run, 'fresh-blood') ? 2 : 1;
+    if (hasRelic(state.run, 'chain-relay') && state.run.chainRelayPrimed) bonus += 2;
+  }
+  return bonus;
+}
+
+export function getChainCoinBonus(state, captureCount, finalStreak = state.combo?.current ?? 0) {
   let coins = 0;
   if (captureCount >= 3) coins += 6;
   else if (captureCount >= 2) coins += 2;
 
   if (captureCount >= 3 && hasRelic(state.run, 'chain-fund')) coins += 5;
+  if (hasRelic(state.run, 'blood-interest') && finalStreak >= 3) coins += Math.min(3, Math.floor(finalStreak / 3));
   return coins;
 }
 
@@ -183,15 +293,31 @@ export function getReinforcementCoinReward(run, spawned) {
 }
 
 export function applyDeploymentRelics(state) {
-  if (!hasRelic(state.run, 'reserve-drill') || state.run.firstDeploymentThisWave) return state;
+  const deployedPieceId = state.lastDeployedPieceId;
+  if (!deployedPieceId) return state;
+
+  const firstDeployment = !state.run.firstDeploymentThisWave;
+  const reserveDrill = hasRelic(state.run, 'reserve-drill');
+  const warChest = hasRelic(state.run, 'war-chest') && !state.run.warChestClaimed;
+  const rotatingLine = hasRelic(state.run, 'rotating-line') && firstDeployment;
+  const momentumGain = firstDeployment ? (reserveDrill ? 2 : 1) : 0;
+  const coinGain = (reserveDrill && firstDeployment ? 1 : 0) + (warChest ? 2 : 0);
+
   return {
     ...state,
+    pieces: rotatingLine
+      ? state.pieces.map((piece) => (piece.id === deployedPieceId ? { ...piece, shielded: true } : piece))
+      : state.pieces,
     run: {
       ...state.run,
-      momentum: Math.min(20, (state.run.momentum ?? 0) + 1),
+      momentum: Math.min(20, (state.run.momentum ?? 0) + momentumGain),
+      coins: (state.run.coins ?? 0) + coinGain,
+      deploymentsUsed: (state.run.deploymentsUsed ?? 0) + 1,
       firstDeploymentThisWave: true,
+      warChestClaimed: state.run.warChestClaimed || warChest,
     },
-    message: `${state.message} Reserve Drill adds momentum.`,
+    lastDeployedPieceId: null,
+    message: `${state.message}${momentumGain > 0 ? ` +${momentumGain} deployment momentum.` : ''}${coinGain > 0 ? ` +${coinGain} deployment coins.` : ''}`,
   };
 }
 
@@ -282,6 +408,23 @@ function getShopPool(run) {
   ];
 }
 
+function createWeightedShopPool(run) {
+  const pool = getShopPool(run).filter((item) => isRarityAvailable(item, run));
+  return pool.flatMap((item) => Array.from({ length: getRarityWeight(item.rarity ?? 'common', run) }, () => item));
+}
+
+function isRarityAvailable(item, run) {
+  if ((item.rarity ?? 'common') === 'legendary') return (run.wave ?? 1) >= 4 || (run.recentChain ?? 0) >= 6;
+  if ((item.rarity ?? 'common') === 'rare') return (run.wave ?? 1) >= 2 || (run.recentChain ?? 0) >= 3;
+  return true;
+}
+
+function getRarityWeight(rarity, run) {
+  if (rarity === 'legendary') return (run.wave ?? 1) >= 6 || (run.recentChain ?? 0) >= 6 ? 1 : 0;
+  if (rarity === 'rare') return (run.wave ?? 1) >= 3 ? 2 : 1;
+  return 5;
+}
+
 function seededShuffle(items, seed) {
   const nextItems = [...items];
   let value = seed;
@@ -293,4 +436,14 @@ function seededShuffle(items, seed) {
   }
 
   return nextItems;
+}
+
+function isOrthogonalCapture(move) {
+  const [rowStep, colStep] = move.captureDirection ?? [];
+  return (rowStep === 0 && Math.abs(colStep) === 1) || (colStep === 0 && Math.abs(rowStep) === 1);
+}
+
+function isVerticalCapture(move) {
+  const [rowStep, colStep] = move.captureDirection ?? [];
+  return Math.abs(rowStep) === 1 && colStep === 0;
 }

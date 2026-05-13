@@ -2,6 +2,7 @@ import { BOARD_SIZE, PLAYERS } from './constants.js';
 import { createPiece, getPieceAt } from './board.js';
 import { getPieceType } from './pieceTypes.js';
 import { createShopRunState, hasRelic } from './shop.js';
+import { createProgressionRunState } from './progression.js';
 
 export const STARTER_PERKS = [
   {
@@ -69,6 +70,7 @@ export const STARTER_PERKS = [
 export function createRunState(seed = 17) {
   return {
     ...createShopRunState(),
+    ...createProgressionRunState(),
     encounter: 1,
     wave: 1,
     wavesCleared: 0,
@@ -87,6 +89,11 @@ export function createRunState(seed = 17) {
     lowChainStreak: 0,
     turnsSinceTripleOpportunity: 0,
     lastChainOpportunity: 0,
+    formationsThisWave: 3,
+    formationsSpawned: 0,
+    activeFormationId: null,
+    formationKills: 0,
+    kingMoveMemory: {},
     formationName: null,
     reinforcementPattern: null,
     perks: [],
@@ -101,7 +108,7 @@ export function getPerkById(perkId) {
 }
 
 export function hasPerk(run, perkId) {
-  return run.perks.includes(perkId);
+  return (run.perks ?? []).includes(perkId);
 }
 
 export function createPerkChoices(run, count = 3) {
@@ -120,7 +127,7 @@ export function getRuleModifiers(state) {
     bloodCompass: hasPerk(run, 'blood-compass'),
     vaultGear: hasPerk(run, 'vault-gear'),
     lastStand: hasPerk(run, 'last-stand') && playerPieces.length === 1,
-    horizontalCapture: hasRelic(run, 'sidewinder'),
+    voidCells: state.voidCells ?? [],
   };
 }
 
@@ -131,6 +138,15 @@ export function getCaptureScore(baseScore, state, move, comboLevel) {
 
   if (hasPerk(state.run, 'chain-reactor') && comboLevel >= 3) {
     score *= 2;
+  }
+
+  if (hasRelic(state.run, 'blood-interest') && comboLevel >= 2) {
+    score = Math.floor(score * 1.25);
+  }
+
+  if (hasRelic(state.run, 'crownbreaker')) {
+    const captured = state.pieces.find((piece) => piece.id === move.capturedPieceId);
+    if (captured?.owner === PLAYERS.enemy && captured.king) score += 120;
   }
 
   if (hasPerk(state.run, 'edge-lord') && isEdge(move.to.row, move.to.col)) {
@@ -158,15 +174,6 @@ export function applyAfterCapturePerks(state, move, comboLevel, capturedPiece = 
     momentum: Math.min(20, state.run.momentum + 1 + Math.floor(comboLevel / 2)),
   };
   let turnsLeft = state.turnsLeft;
-
-  if (capturedPiece?.type === 'bomber') {
-    const blastTargets = findAdjacentEnemies(pieces, move.to.row, move.to.col).slice(0, 2);
-    if (blastTargets.length > 0) {
-      pieces = pieces.filter((piece) => !blastTargets.some((target) => target.id === piece.id));
-      run = { ...run, momentum: Math.min(20, run.momentum + blastTargets.length) };
-      messageAddOn = `${messageAddOn} Bomber splash opens the lane.`;
-    }
-  }
 
   if (capturedPiece?.type === 'phantom') {
     run = { ...run, momentum: Math.min(20, run.momentum + 2) };

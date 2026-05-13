@@ -1,12 +1,15 @@
 import React from 'react';
 import { PHASES } from '../game/constants.js';
-import { getVisibleShopOffers } from '../game/shop.js';
+import { getRelicById, getVisibleShopOffers } from '../game/shop.js';
+import { getNextNode } from '../game/progression.js';
 
 export default function ShopPanel({ state, onBuy, onContinue }) {
   if (state.phase !== PHASES.shop) return null;
 
   const offers = getVisibleShopOffers(state.run);
   const coins = state.run.coins ?? 0;
+  const ownedRelics = (state.run.relics ?? []).map(getRelicById).filter(Boolean);
+  const nextNode = getNextNode(state.run);
 
   return (
     <div className="shop-modal-backdrop" role="presentation">
@@ -15,12 +18,27 @@ export default function ShopPanel({ state, onBuy, onContinue }) {
           <div>
             <span>Between-Wave Supply Shop</span>
             <strong>{coins} coins</strong>
-            <p>Buy recruits, relics, and tactical tools before starting the next wave.</p>
+            <p>Buy recruits, relics, and tactical tools before the next progression node.</p>
           </div>
 
           <button type="button" className="start-wave-button" onClick={onContinue}>
-            Start Next Wave
+            {nextNode ? `Start ${nextNode.label}` : 'Finish Run'}
           </button>
+        </div>
+
+        <div className="owned-relics">
+          <span>Owned Relics</span>
+          {ownedRelics.length > 0 ? (
+            <div>
+              {ownedRelics.map((relic) => (
+                <abbr key={relic.id} className={relic.rarity ?? 'common'} title={relic.text}>
+                  {relic.name}
+                </abbr>
+              ))}
+            </div>
+          ) : (
+            <p>None yet</p>
+          )}
         </div>
 
         <div className="shop-offers">
@@ -28,8 +46,8 @@ export default function ShopPanel({ state, onBuy, onContinue }) {
             const affordable = coins >= item.price;
 
             return (
-              <article key={item.id} className={`shop-card ${affordable ? '' : 'locked'}`}>
-                <span>{item.type}</span>
+              <article key={item.id} className={`shop-card ${item.rarity ?? 'common'} ${affordable ? '' : 'locked'}`}>
+                <span>{item.rarity ?? 'common'} {item.type}</span>
                 <strong>{item.name}</strong>
                 <p>{item.text}</p>
 

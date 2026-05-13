@@ -17,6 +17,7 @@ export default function Board({ state, selectedMoves, selectedRoutes, deployable
           const legalMove = selectedMoves.find((move) => move.to.row === rowIndex && move.to.col === colIndex);
           const routePreview = getRoutePreview(selectedRoutes, rowIndex, colIndex);
           const deployable = deployableCells.find((cell) => cell.row === rowIndex && cell.col === colIndex);
+          const voided = (state.voidCells ?? []).some((cell) => cell.row === rowIndex && cell.col === colIndex);
           const isLastTarget = lastTarget?.row === rowIndex && lastTarget?.col === colIndex;
 
           return (
@@ -30,6 +31,7 @@ export default function Board({ state, selectedMoves, selectedRoutes, deployable
               legalMove={legalMove}
               routePreview={routePreview}
               deployable={deployable}
+              voided={voided}
               lastMove={isLastTarget || piece?.id === lastMovePieceId}
               onCellClick={onCellClick}
               onPieceClick={onPieceClick}

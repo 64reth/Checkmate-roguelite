@@ -1,8 +1,9 @@
 import { createStartingPieces, getPieceById, getStartingFormation } from './board.js';
 import { PHASES, PLAYERS } from './constants.js';
 import { createInitialArmy, deployReservePiece, getDeployableCells as getArmyDeployableCells, hydrateArmy, canSelectReserve } from './army.js';
-import { createComboState, getComboScore, registerCapture, resetCombo } from './comboSystem.js';
-import { chooseEnemyMove } from './ai.js';
+import { createComboState, getComboScore, markStreakGain, reduceCombo, registerCapture, resetCombo } from './comboSystem.js';
+import { chooseEnemyMove, recordEnemyMoveMemory } from './ai.js';
+import { tickBombersAfterPlayerTurn, triggerCapturedBomber } from './bombers.js';
 import { applyMove, getCapturesForPiece, getLegalMovesForOwner } from './rules.js';
 import { getCaptureRoutes } from './chainResolver.js';
 import {
@@ -17,6 +18,9 @@ import {
 } from './perks.js';
 import {
   advanceEnemySoldiersAfterPlayerTurn,
+  getFormationsForWave,
+  hasWaveFormationsRemaining,
+  isFormationBroken,
   queueComboReinforcements,
   rescuePlayerLock,
   shouldSpawnWave,
@@ -27,21 +31,39 @@ import {
   applyDeploymentRelics,
   closeShop,
   getCaptureCoinReward,
+  getCaptureStreakBonus,
   getChainCoinBonus,
   getSurvivalCoinBonus,
   openShop,
   purchaseShopItem,
-  shouldOpenShop,
 } from './shop.js';
+import {
+  addScoreToRound,
+  applyCaptureMoveRefunds,
+  completeCurrentNode,
+  getCurrentNode,
+  getNextNode,
+  getRoundClearCoinBonus,
+  getRoundClearMessage,
+  isCombatNode,
+  isRoundClear,
+  markNonCaptureAction,
+  prepareCombatRoundRun,
+  resetMoveRefunds,
+  spendPlayerMove,
+} from './progression.js';
 
 
 
 export function createInitialGameState(seed = 17) {
   const run = createRunState(normalizeSeed(seed));
   const formation = getStartingFormation(run.spawnSeed);
+  const formationsThisWave = getFormationsForWave(run.wave);
+  const activeFormationId = `w${run.wave}-f1`;
+  const roundRun = prepareCombatRoundRun(run, getCurrentNode(run));
 
   return evaluateState({
-    pieces: applyEncounterSetup(createStartingPieces(run.spawnSeed), run),
+    pieces: applyEncounterSetup(tagFormation(createStartingPieces(run.spawnSeed), activeFormationId), roundRun),
     turn: PLAYERS.player,
     selectedPieceId: null,
     chainRoutes: [],
@@ -49,13 +71,14 @@ export function createInitialGameState(seed = 17) {
     enemyQueue: null,
     forcedPieceId: null,
     combo: createComboState(),
+    voidCells: [],
     score: 0,
     turnsLeft: 0,
     phase: PHASES.playing,
     message: 'Engineer a chain. Captures are mandatory.',
     eventId: 0,
     lastMove: null,
-    run: { ...run, formationName: formation.name },
+    run: { ...roundRun, formationsThisWave, formationsSpawned: 1, activeFormationId, formationKills: 0, formationName: formation.name },
     army: createInitialArmy(),
   });
 }
@@ -145,7 +168,20 @@ export function playPlayerMove(state, row, col) {
   if (state.phase !== PHASES.playing || state.turn !== PLAYERS.player) return state;
 
   if (state.army?.selectedReserveId) {
-    return evaluateState(applyDeploymentRelics(deployReservePiece(state, row, col)));
+    const keepsStreak = state.run.relics?.includes('chain-relay') && state.run.lastActionCapture;
+    const attemptedDeployment = deployReservePiece(
+      {
+        ...state,
+        combo: keepsStreak ? state.combo : resetCombo(state.combo),
+        run: keepsStreak ? { ...state.run, chainRelayPrimed: true } : markNonCaptureAction(state.run),
+      },
+      row,
+      col,
+    );
+    if (!attemptedDeployment.lastDeployedPieceId) return state;
+
+    const deployed = applyDeploymentRelics(spendPlayerMove(attemptedDeployment));
+    return evaluateState(tickBombersAfterPlayerTurn(deployed));
   }
 
   if (!state.selectedPieceId) return state;
@@ -158,53 +194,72 @@ export function playPlayerMove(state, row, col) {
   const move = getSelectedMoves(state).find((candidate) => candidate.to.row === row && candidate.to.col === col);
   if (!move) return state;
 
+  state = spendPlayerMove(state);
   const capturedPiece = move.capturedPieceId ? getPieceById(state.pieces, move.capturedPieceId) : null;
   const moved = applyMove(state.pieces, move, getRuleModifiers(state));
   const didCapture = move.type === 'capture';
-  const comboGain = didCapture ? 1 + getComboStartBonus(state) + getSpecialCaptureBonus(capturedPiece) : 0;
+  const movingPiece = getPieceById(state.pieces, move.pieceId);
+  const comboGain = didCapture ? 1 + getComboStartBonus(state) + getSpecialCaptureBonus(capturedPiece) + getCaptureStreakBonus(state, move) : 0;
   const combo = didCapture ? registerCapture(state.combo, PLAYERS.player, comboGain) : resetCombo(state.combo);
   const captureScore = didCapture ? getCaptureScore(getComboScore(combo.current), state, move, combo.current) : 0;
   const captureCoins = didCapture ? getCaptureCoinReward(state, move, combo.current) : 0;
-  let next = {
+  let next = addScoreToRound({
     ...state,
     pieces: moved.pieces,
     combo,
-    score: state.score + captureScore,
     run: didCapture
       ? {
           ...state.run,
           coins: (state.run.coins ?? 0) + captureCoins,
+          verticalDoctrineClaimed:
+            state.run.verticalDoctrineClaimed ||
+            (state.run.relics?.includes('vertical-doctrine') && move.captureDirection?.[1] === 0),
+          deploymentsUsed:
+            capturedPiece?.owner === PLAYERS.enemy && capturedPiece.king && state.run.relics?.includes('crownbreaker')
+              ? Math.max(0, (state.run.deploymentsUsed ?? 0) - 1)
+              : state.run.deploymentsUsed ?? 0,
+          formationKills:
+            capturedPiece?.formationId === state.run.activeFormationId ? (state.run.formationKills ?? 0) + 1 : state.run.formationKills ?? 0,
           firstCaptureTaken: true,
+          lastActionCapture: true,
+          chainRelayPrimed: movingPiece?.fresh ? false : state.run.chainRelayPrimed,
           recentChain: Math.max(state.run.recentChain ?? 0, combo.current),
         }
-      : { ...state.run, momentum: Math.max(0, state.run.momentum - 1) },
+      : { ...markNonCaptureAction(state.run), momentum: Math.max(0, state.run.momentum - 1) },
     messageAddOn: '',
-  };
+  }, captureScore);
 
   if (didCapture) {
     next = applyAfterCapturePerks(next, move, combo.current, capturedPiece);
+    next = triggerCapturedBomber(next, capturedPiece);
   }
 
   const movedPiece = getPieceById(next.pieces, move.pieceId);
+  if (didCapture && movingPiece?.fresh) {
+    next = addScoreToRound({
+      ...next,
+      pieces: next.pieces.map((piece) => (piece.id === move.pieceId ? { ...piece, fresh: false } : piece)),
+      messageAddOn: `${next.messageAddOn} Fresh bonus fires.`,
+    }, 75);
+  }
+  if (didCapture) {
+    next = applyCaptureMoveRefunds(next, 1, next.combo.current);
+  }
   const followUpCaptures = didCapture && movedPiece ? getCapturesForPiece(next.pieces, movedPiece, getRuleModifiers(next)) : [];
   const chainContinues = followUpCaptures.length > 0;
 
-const resolvedPlayerMove = {
-  ...next,
-  selectedPieceId: chainContinues ? move.pieceId : null,
-  forcedPieceId: chainContinues ? move.pieceId : null,
-  chainRoutes: [],
-  turn: chainContinues ? PLAYERS.player : PLAYERS.enemy,
-  message: `${getMoveMessage(move, combo.current, moved.promoted, chainContinues)}${next.messageAddOn}`,
-  eventId: state.eventId + 1,
-  lastMove: { ...move, owner: PLAYERS.player, comboLevel: combo.current },
-};
+  const resolvedPlayerMove = {
+    ...next,
+    selectedPieceId: chainContinues ? move.pieceId : null,
+    forcedPieceId: chainContinues ? move.pieceId : null,
+    chainRoutes: [],
+    turn: chainContinues ? PLAYERS.player : PLAYERS.enemy,
+    message: `${getMoveMessage(move, combo.current, moved.promoted, chainContinues)}${next.messageAddOn}`,
+    eventId: state.eventId + 1,
+    lastMove: { ...move, owner: PLAYERS.player, comboLevel: combo.current },
+  };
 
-return evaluateState(
-  chainContinues
-    ? resolvedPlayerMove
-    : advanceEnemySoldiersAfterPlayerTurn(resolvedPlayerMove),
-);
+  return evaluateState(chainContinues ? resolvedPlayerMove : tickBombersAfterPlayerTurn(advanceEnemySoldiersAfterPlayerTurn(resolvedPlayerMove)));
 }
 
 export function advanceChainQueue(state) {
@@ -214,28 +269,46 @@ export function advanceChainQueue(state) {
   if (!move) return finishChainQueue(state);
 
   const capturedPiece = move.capturedPieceId ? getPieceById(state.pieces, move.capturedPieceId) : null;
+  const movingPiece = getPieceById(state.pieces, move.pieceId);
   const moved = applyMove(state.pieces, move, getRuleModifiers(state));
-  const comboGain = 1 + getComboStartBonus(state) + getSpecialCaptureBonus(capturedPiece);
+  const comboGain = 1 + getComboStartBonus(state) + getSpecialCaptureBonus(capturedPiece) + getCaptureStreakBonus(state, move);
   const combo = registerCapture(state.combo, PLAYERS.player, comboGain);
   const captureScore = getCaptureScore(getComboScore(combo.current), state, move, combo.current);
   const captureCoins = getCaptureCoinReward(state, move, combo.current);
-  let next = {
+  let next = addScoreToRound({
     ...state,
     pieces: moved.pieces,
     combo,
-    score: state.score + captureScore,
     run: {
       ...state.run,
       coins: (state.run.coins ?? 0) + captureCoins,
+      verticalDoctrineClaimed:
+        state.run.verticalDoctrineClaimed || (state.run.relics?.includes('vertical-doctrine') && move.captureDirection?.[1] === 0),
+      deploymentsUsed:
+        capturedPiece?.owner === PLAYERS.enemy && capturedPiece.king && state.run.relics?.includes('crownbreaker')
+          ? Math.max(0, (state.run.deploymentsUsed ?? 0) - 1)
+          : state.run.deploymentsUsed ?? 0,
+      formationKills:
+        capturedPiece?.formationId === state.run.activeFormationId ? (state.run.formationKills ?? 0) + 1 : state.run.formationKills ?? 0,
       firstCaptureTaken: true,
+      lastActionCapture: true,
+      chainRelayPrimed: movingPiece?.fresh ? false : state.run.chainRelayPrimed,
       recentChain: Math.max(state.run.recentChain ?? 0, combo.current),
     },
     lastMove: { ...move, owner: PLAYERS.player, comboLevel: combo.current },
     eventId: state.eventId + 1,
     messageAddOn: '',
-  };
+  }, captureScore);
 
   next = applyAfterCapturePerks(next, move, combo.current, capturedPiece);
+  next = triggerCapturedBomber(next, capturedPiece);
+  if (movingPiece?.fresh) {
+    next = addScoreToRound({
+      ...next,
+      pieces: next.pieces.map((piece) => (piece.id === move.pieceId ? { ...piece, fresh: false } : piece)),
+      messageAddOn: `${next.messageAddOn} Fresh bonus fires.`,
+    }, 75);
+  }
 
   const completed = state.chainQueue.completed + 1;
   const total = state.chainQueue.total;
@@ -258,24 +331,22 @@ export function advanceChainQueue(state) {
     turn: remainingMoves.length > 0 ? PLAYERS.player : PLAYERS.enemy,
     message:
       remainingMoves.length > 0
-        ? `Chain jump ${completed}/${total}. Combo at ${combo.current}x.${next.messageAddOn}`
+        ? `Chain jump ${completed}/${total}. Streak at ${combo.current}x.${next.messageAddOn}`
         : `${getMoveMessage(move, combo.current, promoted, false)} Route fired: ${total} jumps, +${state.chainQueue.estimatedScore}.${next.messageAddOn}`,
   };
 
   if (remainingMoves.length > 0) return steppedState;
 
-  const chainCoins = getChainCoinBonus(steppedState, total);
+  const chainCoins = getChainCoinBonus(steppedState, total, steppedState.combo.current);
   const paidState = {
     ...steppedState,
+    combo: markStreakGain(steppedState.combo, total),
     run: { ...steppedState.run, coins: (steppedState.run.coins ?? 0) + chainCoins },
     message: chainCoins > 0 ? `${steppedState.message} +${chainCoins} chain coins.` : steppedState.message,
   };
 
-  return evaluateState(
-  advanceEnemySoldiersAfterPlayerTurn(
-    queueComboReinforcements(paidState, total),
-  ),
-);
+  const refundedState = applyCaptureMoveRefunds(paidState, total, paidState.combo.current);
+  return evaluateState(tickBombersAfterPlayerTurn(advanceEnemySoldiersAfterPlayerTurn(queueComboReinforcements(refundedState, total))));
 }
 
 export function playEnemyTurn(state) {
@@ -307,6 +378,7 @@ export function advanceEnemyQueue(state) {
   let next = {
     ...state,
     pieces: moved.pieces,
+    voidCells: [],
     lastMove: { ...move, owner: PLAYERS.enemy, comboLevel: captures },
     enemyQueue:
       remainingMoves.length > 0
@@ -317,7 +389,10 @@ export function advanceEnemyQueue(state) {
             completed: state.enemyQueue.completed + 1,
           }
         : null,
-    run: state.enemyQueue.seed !== undefined ? { ...state.run, spawnSeed: state.enemyQueue.seed } : state.run,
+    run: {
+      ...(state.enemyQueue.seed !== undefined ? { ...state.run, spawnSeed: state.enemyQueue.seed } : state.run),
+      kingMoveMemory: recordEnemyMoveMemory(state.run, move),
+    },
     eventId: state.eventId + 1,
     message:
       remainingMoves.length > 0
@@ -338,7 +413,7 @@ function finishEnemyTurn(state, captures) {
   const next = {
     ...state,
     enemyQueue: null,
-    combo: resetCombo(state.combo),
+    combo: captures > 0 ? reduceCombo(state.combo, captures * 2) : state.combo,
     turn: PLAYERS.player,
     turnsLeft: state.turnsLeft + 1,
     run: {
@@ -393,13 +468,109 @@ export function buyShopItem(state, itemId) {
   return purchaseShopItem(state, itemId);
 }
 
+export function continueFromRoundClear(state) {
+  if (state.phase !== PHASES.roundClear) return state;
+
+  const advancedRun = completeCurrentNode(state.run);
+  const nextNode = getCurrentNode(advancedRun);
+
+  if (!nextNode) {
+    return {
+      ...state,
+      phase: PHASES.won,
+      message: 'Track complete. The run cashes out in style.',
+    };
+  }
+
+  if (nextNode.type === 'shop') {
+    return openShop({
+      ...state,
+      phase: PHASES.shop,
+      run: advancedRun,
+      selectedPieceId: null,
+      forcedPieceId: null,
+      chainRoutes: [],
+      chainQueue: null,
+      enemyQueue: null,
+      turn: PLAYERS.player,
+      message: 'Shop node reached. Spend carefully before the next quota.',
+    });
+  }
+
+  if (nextNode.type === 'cache') {
+    return continueFromRoundClear({
+      ...state,
+      phase: PHASES.roundClear,
+      run: {
+        ...advancedRun,
+        coins: (advancedRun.coins ?? 0) + 8,
+      },
+      message: 'Cache node collected. +8 coins.',
+    });
+  }
+
+  if (isCombatNode(nextNode)) {
+    return startCombatNode(state, advancedRun, nextNode);
+  }
+
+  return { ...state, phase: PHASES.won, run: advancedRun, message: 'Track complete.' };
+}
+
 export function continueFromShop(state) {
   if (state.phase !== PHASES.shop) return state;
 
-  const nextWave = (state.run.wave ?? 1) + 1;
+  const advancedRun = completeCurrentNode(state.run);
+  const nextNode = getCurrentNode(advancedRun);
 
-  return evaluateState(spawnPressureWave({
-    ...closeShop(state),
+  if (!nextNode) return { ...closeShop(state), phase: PHASES.won, run: advancedRun, message: 'Track complete.' };
+  if (isCombatNode(nextNode)) return startCombatNode(closeShop(state), advancedRun, nextNode);
+  if (nextNode.type === 'shop') return openShop({ ...state, run: advancedRun, message: 'Another shop node opens.' });
+  return { ...closeShop(state), phase: PHASES.won, run: advancedRun, message: 'Track complete.' };
+}
+
+function clearRound(state) {
+  const coinBonus = getRoundClearCoinBonus(state.run);
+  const run = {
+    ...state.run,
+    coins: (state.run.coins ?? 0) + coinBonus,
+    wavesCleared: (state.run.wavesCleared ?? 0) + 1,
+    shopOffers: [],
+  };
+
+  return {
+    ...state,
+    phase: PHASES.roundClear,
+    selectedPieceId: null,
+    forcedPieceId: null,
+    chainRoutes: [],
+    chainQueue: null,
+    enemyQueue: null,
+    turn: PLAYERS.player,
+    run,
+    message: getRoundClearMessage(run, coinBonus),
+    messageAddOn: '',
+  };
+}
+
+function startCombatNode(state, run, node) {
+  const nextRound = (run.round ?? 1) + 1;
+  const combatRun = prepareCombatRoundRun(
+    {
+      ...run,
+      round: nextRound,
+      wave: nextRound,
+      pressure: Math.min(12, (run.pressure ?? 1) + (node.type === 'boss' ? 2 : node.type === 'elite' ? 1 : 0)),
+      spawnSeed: normalizeSeed((run.spawnSeed ?? 17) + 137),
+    },
+    node,
+  );
+  const formationsThisWave = getFormationsForWave(combatRun.wave);
+  const activeFormationId = `w${combatRun.wave}-f1`;
+  const formation = getStartingFormation(combatRun.spawnSeed);
+
+  return evaluateState({
+    ...state,
+    pieces: applyEncounterSetup(tagFormation(createStartingPieces(combatRun.spawnSeed), activeFormationId), combatRun),
     phase: PHASES.playing,
     turn: PLAYERS.player,
     selectedPieceId: null,
@@ -408,64 +579,85 @@ export function continueFromShop(state) {
     chainQueue: null,
     enemyQueue: null,
     combo: resetCombo(state.combo),
+    voidCells: [],
+    turnsLeft: 0,
     run: {
-      ...state.run,
-      wave: nextWave,
-      shopOffers: [],
-      firstDeploymentThisWave: false,
-      backlineSavedThisWave: false,
-      recentChain: 0,
-      pressure: Math.min(12, (state.run.pressure ?? 1) + 1),
+      ...combatRun,
+      formationsThisWave,
+      formationsSpawned: 1,
+      activeFormationId,
+      formationKills: 0,
+      formationName: formation.name,
     },
-    message: `Wave ${nextWave} begins. The frontline advances.`,
+    army: { ...hydrateArmy(state.army), selectedReserveId: null },
+    message: `${node.label} ${nextRound} begins. Hit ${combatRun.roundQuota} before moves run out.`,
     messageAddOn: '',
     eventId: state.eventId + 1,
-  }));
+    lastMove: null,
+  });
 }
 
 function getMoveMessage(move, comboLevel, promoted, chainContinues) {
-  if (chainContinues && comboLevel >= 3) return 'Triple jump online. Keep firing.';
-  if (chainContinues) return 'Chain window open. Take another jump.';
+  if (chainContinues && comboLevel >= 3) return 'Triple jump online. Streak keeps firing.';
+  if (chainContinues) return 'Chain window open. Extend the streak.';
   if (promoted) return 'Crowned. Kings crack the board wide open.';
-  if (move.type === 'capture' && comboLevel >= 3) return 'Huge chain. That is the run.';
-  if (move.type === 'capture') return 'Clean hit. Look for the next setup.';
-  return 'Positioned. The enemy will bite if you bait them.';
+  if (move.type === 'capture' && comboLevel >= 6) return 'Streak is printing money. Keep the captures coming.';
+  if (move.type === 'capture' && comboLevel >= 3) return 'Huge streak. That is the run.';
+  if (move.type === 'capture') return 'Clean hit. Capture again to keep the streak alive.';
+  return 'Positioned. Streak broken, but the bait is set.';
 }
 
 function evaluateState(state) {
-  state = { ...state, army: hydrateArmy(state.army) };
-  if (state.phase === PHASES.shop) return state;
+  state = { ...state, army: hydrateArmy(state.army), voidCells: [] };
+  if (state.phase === PHASES.shop || state.phase === PHASES.roundClear) return state;
   const playerPieces = state.pieces.filter((piece) => piece.owner === PLAYERS.player);
-  const enemyPieces = state.pieces.filter((piece) => piece.owner === PLAYERS.enemy);
-
-  if (enemyPieces.length === 0) {
-    const wavesCleared = state.run.awaitingReinforcementWave ? state.run.wavesCleared : state.run.wavesCleared + 1;
-    const survivalCoins = getSurvivalCoinBonus();
-    const nextRun = {
-      ...state.run,
-      wavesCleared,
-      awaitingReinforcementWave: false,
-      coins: (state.run.coins ?? 0) + survivalCoins,
-      firstDeploymentThisWave: false,
-      backlineSavedThisWave: false,
-    };
-
-    return openShop({
-      ...state,
-      selectedPieceId: null,
-      forcedPieceId: null,
-      chainRoutes: [],
-      chainQueue: null,
-      enemyQueue: null,
-      turn: PLAYERS.player,
-      run: nextRun,
-      message: `Wave ${state.run.wave} cleared. +${survivalCoins} survival coins. Visit the shop before the next wave.`,
-      messageAddOn: '',
-    });
-  }
 
   if (playerPieces.length === 0) {
     return { ...state, phase: PHASES.lost, message: 'All pieces lost. The chain broke.' };
+  }
+
+  if (isRoundClear(state)) {
+    return clearRound(state);
+  }
+
+  if (!state.chainQueue && !state.enemyQueue && (state.run.movesLeft ?? 0) <= 0) {
+    return {
+      ...state,
+      phase: PHASES.lost,
+      turn: PLAYERS.player,
+      message: `Moves exhausted at ${state.run.roundScore ?? 0}/${state.run.roundQuota ?? 0}. The quota holds.`,
+    };
+  }
+
+  if (isFormationBroken(state)) {
+    const clearedState = {
+      ...state,
+      run: {
+        ...state.run,
+        activeFormationId: null,
+        formationKills: 0,
+      },
+      message: `${state.message} Formation broken.`,
+    };
+
+    if (hasWaveFormationsRemaining(clearedState.run)) {
+      return evaluateState(spawnPressureWave(clearedState));
+    }
+
+    return evaluateState(spawnPressureWave({
+      ...clearedState,
+      run: {
+        ...clearedState.run,
+        wave: (clearedState.run.wave ?? 1) + 1,
+        formationsThisWave: getFormationsForWave((clearedState.run.wave ?? 1) + 1),
+        formationsSpawned: 0,
+      },
+      message: `${clearedState.message} Next formation cycle begins.`,
+    }));
+  }
+
+  if (!state.run.activeFormationId && hasWaveFormationsRemaining(state.run)) {
+    return evaluateState(spawnPressureWave(state));
   }
 
   const pressuredState =
@@ -503,7 +695,7 @@ function evaluateState(state) {
 
 function executeCaptureRoute(state, route) {
   return {
-    ...state,
+    ...spendPlayerMove(state),
     selectedPieceId: null,
     forcedPieceId: null,
     chainRoutes: [],
@@ -538,7 +730,7 @@ function buildEnemyQueue(state) {
 
     const moved = applyMove(pieces, move);
     pieces = moved.pieces;
-    run = { ...run, spawnSeed: seed };
+    run = { ...run, spawnSeed: seed, kingMoveMemory: recordEnemyMoveMemory(run, move) };
 
     if (move.type !== 'capture' || moved.followUpCaptures.length === 0) break;
     forcedPieceId = move.pieceId;
@@ -551,6 +743,10 @@ function buildEnemyQueue(state) {
     captures: 0,
     seed,
   };
+}
+
+function tagFormation(pieces, formationId) {
+  return pieces.map((piece) => (piece.owner === PLAYERS.enemy ? { ...piece, formationId } : piece));
 }
 
 function finishChainQueue(state) {

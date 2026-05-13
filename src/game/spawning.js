@@ -6,7 +6,6 @@ import { nextSeed } from './rng.js';
 import { getReinforcementCoinReward, getSurvivalCoinBonus, hasRelic } from './shop.js';
 import { evaluateChainOpportunity } from './chainResolver.js';
 
-const SPECIAL_TYPES = ['bomber', 'phantom', 'titan', 'trickster'];
 const DEFAULT_ENEMY_CAP = 8;
 const BACK_ROW = 0;
 const FALLBACK_SPAWN_ROW = 1;
@@ -40,8 +39,13 @@ const COMBO_FIRST_PATTERNS = [
 ];
 
 export function createSpawnState() {
+  const wave = 1;
   return {
-    wave: 1,
+    wave,
+    formationsThisWave: getFormationsForWave(wave),
+    formationsSpawned: 0,
+    activeFormationId: null,
+    formationKills: 0,
     pressure: 1,
     recentChain: 0,
     enemyCap: DEFAULT_ENEMY_CAP,
@@ -55,38 +59,19 @@ export function createSpawnState() {
     lowChainStreak: 0,
     turnsSinceTripleOpportunity: 0,
     lastChainOpportunity: 0,
+    kingMoveMemory: {},
   };
 }
 
 export function shouldSpawnWave(state) {
-  const enemyCount = state.pieces.filter((piece) => piece.owner === PLAYERS.enemy).length;
-  const playerCount = state.pieces.filter((piece) => piece.owner === PLAYERS.player).length;
-  const queuedReady = (state.run.queuedReinforcements ?? 0) > 0 && (state.run.reinforcementDelay ?? 0) <= 0;
-  const soldierCount = state.pieces.filter(
-  (piece) => piece.owner === PLAYERS.enemy && !piece.king,
-).length;
-
-const kingCount = state.pieces.filter(
-  (piece) => piece.owner === PLAYERS.enemy && piece.king,
-).length;
-
-// Kings are hunters, not formation fuel.
-// If the board has mostly kings, allow new soldier formations to spawn
-// so combo momentum does not die.
-const needsComboFuel = soldierCount < 3 && kingCount > 0;
-
-if (enemyCount >= getEnemyCap(state.run) && !needsComboFuel) return false;
-if (enemyCount - playerCount > 2 && !needsComboFuel) return false;
-if (isBoardDense(state.pieces) && !needsComboFuel) return false;
-  if (queuedReady) return true;
-  if (enemyCount > 0 && state.run.lastSpawnTurn === state.turnsLeft) return false;
-  const dueByCadence = state.turnsLeft - state.run.lastSpawnTurn >= getSpawnCadence(state.run);
-  return enemyCount === 0 || dueByCadence;
+  if (state.phase !== 'playing') return false;
+  return !state.run.activeFormationId && (state.run.formationsSpawned ?? 0) < getFormationsForWave(state.run.wave ?? 1);
 }
 
 export function queueComboReinforcements(state, captureCount) {
   const queued = getComboReinforcementCount(captureCount);
   if (queued === 0) return state;
+
 
   return {
     ...state,
@@ -103,94 +88,110 @@ export function queueComboReinforcements(state, captureCount) {
 export function spawnPressureWave(state) {
   const run = state.run;
   const enemyCount = state.pieces.filter((piece) => piece.owner === PLAYERS.enemy).length;
-  const playerCount = state.pieces.filter((piece) => piece.owner === PLAYERS.player).length;
-  const waveCleared = enemyCount === 0;
   const enemyCap = getEnemyCap(run);
-  const soldierCount = state.pieces.filter(
-  (piece) => piece.owner === PLAYERS.enemy && !piece.king,
-).length;
-
-const kingCount = state.pieces.filter(
-  (piece) => piece.owner === PLAYERS.enemy && piece.king,
-).length;
-
-const needsComboFuel = soldierCount < 3 && kingCount > 0;
-
-// Allow formations to keep spawning when the board has become hunter-heavy.
-const effectiveEnemyCap = needsComboFuel ? enemyCap + 3 : enemyCap;
-const spawnBudget = Math.max(0, effectiveEnemyCap - enemyCount);
-  const queuedReady = (run.queuedReinforcements ?? 0) > 0 && (run.reinforcementDelay ?? 0) <= 0;
-  const pressureLocked = enemyCount - playerCount > 2 || isBoardDense(state.pieces) || dangerLineCrowded(state.pieces);
+  const nextFormationNumber = (run.formationsSpawned ?? 0) + 1;
+  const formationsThisWave = run.formationsThisWave ?? getFormationsForWave(run.wave ?? 1);
+  const formationId = `w${run.wave}-f${nextFormationNumber}`;
+  const effectiveEnemyCap = enemyCap + 5;
+  const spawnBudget = Math.max(3, effectiveEnemyCap - enemyCount);
   const opportunityBefore = evaluateChainOpportunity(state);
   const wantsLadder = shouldBiasTowardLadder(run, opportunityBefore);
-  const targetSpawnCount = pressureLocked ? 0 : Math.min(spawnBudget, queuedReady ? run.queuedReinforcements : getSpawnCount(run, waveCleared, playerCount));
-  let pieces = advanceFrontline(state.pieces, run, Math.min(3, 1 + Math.floor(run.pressure / 4)));
+  const targetSpawnCount = Math.min(spawnBudget, getFormationSpawnCount(run, nextFormationNumber));
+  let pieces = advanceFrontline(state.pieces, run, Math.min(2, 1 + Math.floor(run.pressure / 5)));
   let seed = run.spawnSeed;
   let spawned = 0;
   const pattern = chooseReinforcementPattern(run, seed, wantsLadder);
   const topCells = getPatternCells(pattern, BACK_ROW);
   const fallbackCells = getPatternCells(pattern, FALLBACK_SPAWN_ROW);
+  pieces = clearSpawnLanes(pieces, [...topCells, ...fallbackCells]);
 
-  if (targetSpawnCount > 0 && waveCleared && hasPerk(run, 'red-carpet') && !getPieceAt(pieces, BACK_ROW, 3)) {
-    const baitPieces = [...pieces, createPiece(`bait-${run.wave}`, PLAYERS.enemy, BACK_ROW, 3)];
+  if (targetSpawnCount > 0 && nextFormationNumber === 1 && hasPerk(run, 'red-carpet') && !getPieceAt(pieces, BACK_ROW, 3)) {
+    const baitPieces = [{ ...createPiece(`bait-${run.wave}`, PLAYERS.enemy, BACK_ROW, 3), formationId }, ...pieces];
     if (playerHasMove(baitPieces)) {
       pieces = baitPieces;
       spawned += 1;
     }
   }
 
-  ({ pieces, spawned, seed } = spawnFromCells(pieces, run, topCells, targetSpawnCount, spawned, seed));
+  ({ pieces, spawned, seed } = spawnFromCells(pieces, run, topCells, targetSpawnCount, spawned, seed, {
+    formationId,
+  }));
 
   if (spawned < targetSpawnCount) {
     pieces = advanceFrontline(pieces, run, 1);
-    ({ pieces, spawned, seed } = spawnFromCells(pieces, run, topCells, targetSpawnCount, spawned, seed));
+    ({ pieces, spawned, seed } = spawnFromCells(pieces, run, topCells, targetSpawnCount, spawned, seed, {
+      formationId,
+    }));
   }
 
   if (spawned < targetSpawnCount) {
     pieces = advanceFrontline(pieces, run, 1);
-    ({ pieces, spawned, seed } = spawnFromCells(pieces, run, fallbackCells, targetSpawnCount, spawned, seed));
+    ({ pieces, spawned, seed } = spawnFromCells(pieces, run, fallbackCells, targetSpawnCount, spawned, seed, {
+      formationId,
+    }));
   }
 
-  const wave = run.wave + (waveCleared ? 1 : 0);
-  const remainingQueued = Math.max(0, (run.queuedReinforcements ?? 0) - (queuedReady ? spawned : 0));
-  const delayedQueued = queuedReady && remainingQueued > 0 && spawned < targetSpawnCount;
-  const survivalCoins = spawned > 0 || waveCleared ? getSurvivalCoinBonus() : 0;
+  const survivalCoins = spawned > 0 ? getSurvivalCoinBonus() : 0;
   const swarmTaxCoins = spawned > 0 ? getReinforcementCoinReward(run, spawned) : 0;
   const coinMessage = survivalCoins + swarmTaxCoins > 0 ? ` +${survivalCoins + swarmTaxCoins} coins.` : '';
   const opportunityAfter = evaluateChainOpportunity({ ...state, pieces, run });
   const lowChainStreak = opportunityAfter.longestChain < 2 ? (run.lowChainStreak ?? 0) + 1 : 0;
   const turnsSinceTripleOpportunity = opportunityAfter.hasTriple ? 0 : (run.turnsSinceTripleOpportunity ?? 0) + 1;
 
-    pieces = ensureEnemyCommander(pieces, run);
-
   return {
     ...state,
     pieces,
+    voidCells: [],
     run: {
       ...run,
-      wave,
-      pressure: Math.min(12, run.pressure + (waveCleared && run.recentChain >= 3 ? 1 : 0)),
+      formationsThisWave,
+      formationsSpawned: spawned > 0 ? Math.min(formationsThisWave, nextFormationNumber) : run.formationsSpawned ?? 0,
+      activeFormationId: spawned > 0 ? formationId : null,
+      formationKills: 0,
+      pressure: Math.min(12, run.pressure + (spawned >= 4 ? 1 : 0)),
       spawnSeed: seed,
       enemiesSpawned: run.enemiesSpawned + spawned,
       lastSpawnTurn: state.turnsLeft,
       frontlineAdvances: (run.frontlineAdvances ?? 0) + 1,
       coins: (run.coins ?? 0) + survivalCoins + swarmTaxCoins,
-      firstDeploymentThisWave: false,
       backlineSavedThisWave: false,
       lowChainStreak,
       turnsSinceTripleOpportunity,
       lastChainOpportunity: opportunityAfter.longestChain,
-      queuedReinforcements: remainingQueued,
-      reinforcementDelay: delayedQueued ? 1 : Math.max(0, run.reinforcementDelay ?? 0),
+      queuedReinforcements: 0,
+      reinforcementDelay: 0,
       awaitingReinforcementWave: false,
       reinforcementPattern: pattern.name,
     },
-    message: spawned > 0 ? `${state.message} ${pattern.name} reinforcements enter from the back row.${coinMessage}` : `${state.message} The frontline advances.${coinMessage}`,
+    message:
+      spawned > 0
+        ? `${state.message} Formation ${nextFormationNumber}/${formationsThisWave}: ${pattern.name} enters from the back row.${coinMessage}`
+        : `${state.message} The frontline advances.${coinMessage}`,
     messageAddOn:
       spawned > 0
-        ? `${state.messageAddOn ?? ''} ${pattern.name} reinforcements enter from the back row.${coinMessage}`
+        ? `${state.messageAddOn ?? ''} Formation ${nextFormationNumber}/${formationsThisWave}: ${pattern.name} enters from the back row.${coinMessage}`
         : `${state.messageAddOn ?? ''} The frontline advances.${coinMessage}`,
   };
+}
+
+export function getFormationsForWave(wave = 1) {
+  if (wave <= 1) return 3;
+  if (wave === 2) return 4;
+  if (wave === 3) return 5;
+  return Math.min(12, Math.floor(3 + wave * 0.8 + Math.pow(wave, 1.12)));
+}
+
+export function isFormationBroken(state) {
+  const activeFormationId = state.run.activeFormationId;
+  if (!activeFormationId) return false;
+
+  const formationEnemies = state.pieces.filter((piece) => piece.owner === PLAYERS.enemy && piece.formationId === activeFormationId);
+  const formationSoldiers = formationEnemies.filter((piece) => !piece.king);
+  return formationEnemies.length === 0 || formationSoldiers.length < 2 || (state.run.formationKills ?? 0) >= 3;
+}
+
+export function hasWaveFormationsRemaining(run = {}) {
+  return (run.formationsSpawned ?? 0) < (run.formationsThisWave ?? getFormationsForWave(run.wave ?? 1));
 }
 
 export function getEnemyCap(run = {}) {
@@ -218,29 +219,19 @@ export function rescuePlayerLock(state) {
   return state;
 }
 
-function getSpawnCadence(run) {
-  if (run.wave >= 7 || run.pressure >= 9) return 2;
-  if (run.wave >= 4 || run.pressure >= 5) return 3;
-  return 3;
-}
-
-function getSpawnCount(run, waveCleared, playerCount) {
-  if (playerCount <= 1) return waveCleared ? 2 : 0;
-
-  // Keep reinforcements formation-sized and predictable.
-  // The goal is combo fuel, not random flood pressure.
-  if ((run.lastChainOpportunity ?? 0) >= 4) return 3;
-  if (run.wave >= 5 || run.recentChain >= 3) return 4;
-  return 3;
-}
-
 function getComboReinforcementCount(captureCount) {
   if (captureCount >= 4) return 5;
   if (captureCount >= 3) return 4;
   return 3;
 }
 
-function spawnFromCells(pieces, run, cells, targetSpawnCount, spawned, seed) {
+function getFormationSpawnCount(run, formationNumber) {
+  if ((run.lastChainOpportunity ?? 0) >= 4) return 3;
+  if ((run.wave ?? 1) >= 4 || formationNumber >= 4 || (run.recentChain ?? 0) >= 3) return 4;
+  return 3;
+}
+
+function spawnFromCells(pieces, run, cells, targetSpawnCount, spawned, seed, options = {}) {
   let nextPieces = pieces;
   let nextSeed = seed;
   let nextSpawned = spawned;
@@ -254,10 +245,13 @@ function spawnFromCells(pieces, run, cells, targetSpawnCount, spawned, seed) {
 
   for (const cell of candidates) {
     if (nextSpawned >= targetSpawnCount) break;
-    const type = chooseEnemyType(run, nextSeed, nextSpawned);
+    const type = 'soldier';
     const candidatePieces = [
       ...nextPieces,
-      createPiece(`w${run.wave}-e${run.enemiesSpawned + nextSpawned + 1}`, PLAYERS.enemy, cell.row, cell.col, false, type),
+      {
+        ...createPiece(`w${run.wave}-e${run.enemiesSpawned + nextSpawned + 1}`, PLAYERS.enemy, cell.row, cell.col, false, type),
+        formationId: options.formationId,
+      },
     ];
     nextSeed = nextSeedValue(nextSeed);
     if (!playerHasMove(candidatePieces)) continue;
@@ -300,12 +294,50 @@ function shouldBiasTowardLadder(run, opportunity) {
 }
 
 function getPatternCells(pattern, row) {
-  // Preserve authored pattern order.
-  // Do not append all playable cells here, because that turns formations
-  // back into unpredictable scatter.
-  return pattern.cells
+  const cells = pattern.cells
     .filter(([cellRow, col]) => cellRow === row && col >= 0 && col < BOARD_SIZE)
     .map(([cellRow, col], index) => ({ row: cellRow, col, patternOrder: index }));
+  const seen = new Set(cells.map((cell) => `${cell.row},${cell.col}`));
+
+  for (let col = 0; col < BOARD_SIZE; col += 1) {
+    if ((row + col) % 2 === 0) continue;
+    const key = `${row},${col}`;
+    if (!seen.has(key)) cells.push({ row, col, patternOrder: 20 + col });
+  }
+
+  return cells;
+}
+
+function clearSpawnLanes(pieces, cells) {
+  let nextPieces = pieces;
+
+  cells.forEach((cell) => {
+    const blocker = getPieceAt(nextPieces, cell.row, cell.col);
+    if (!blocker || blocker.owner !== PLAYERS.enemy) return;
+    const target = getLaneClearTarget(nextPieces, blocker);
+    if (!target) return;
+    nextPieces = nextPieces.map((piece) => (piece.id === blocker.id ? { ...piece, row: target.row, col: target.col } : piece));
+  });
+
+  return nextPieces;
+}
+
+function getLaneClearTarget(pieces, piece) {
+  const candidates = [
+    { row: piece.row + 1, col: piece.col },
+    { row: piece.row + 1, col: piece.col - 1 },
+    { row: piece.row + 1, col: piece.col + 1 },
+    { row: piece.row + 2, col: piece.col },
+  ];
+
+  return candidates.find(
+    (cell) =>
+      cell.row >= 0 &&
+      cell.row < BOARD_SIZE &&
+      cell.col >= 0 &&
+      cell.col < BOARD_SIZE &&
+      !getPieceAt(pieces, cell.row, cell.col),
+  );
 }
 
 function patternPriority(cell) {
@@ -360,14 +392,6 @@ function playerHasMove(pieces) {
   return getLegalMovesForOwner(pieces, PLAYERS.player).length > 0;
 }
 
-function isBoardDense(pieces) {
-  return pieces.length >= Math.floor((BOARD_SIZE * BOARD_SIZE) / 2) - 3;
-}
-
-function dangerLineCrowded(pieces) {
-  return pieces.filter((piece) => piece.owner === PLAYERS.enemy && piece.row >= BOARD_SIZE - 2).length >= 2;
-}
-
 function getEnemySortIndex(pieceId) {
   const match = pieceId.match(/(\d+)$/);
   return match ? Number(match[1]) : 0;
@@ -395,31 +419,6 @@ function seededNoise(seed, cell) {
 
 function nextSeedValue(seed) {
   return nextSeed(seed);
-}
-
-function chooseEnemyType(run, seed, index) {
-  if (run.wave < 2 || index === 0) return 'soldier';
-  if ((seed + run.wave + index) % 5 !== 0) return 'soldier';
-  return SPECIAL_TYPES[(seed + run.pressure + index) % SPECIAL_TYPES.length];
-}
-
-function ensureEnemyCommander(pieces, run) {
-  const enemyPieces = pieces.filter((piece) => piece.owner === PLAYERS.enemy);
-  const hasEnemyKing = enemyPieces.some((piece) => piece.king);
-
-  if (hasEnemyKing || enemyPieces.length === 0) return pieces;
-
-  const bestCommander = [...enemyPieces].sort((a, b) => {
-    const rowScore = a.row - b.row;
-    if (rowScore !== 0) return rowScore;
-    return Math.abs(2.5 - a.col) - Math.abs(2.5 - b.col);
-  })[0];
-
-  return pieces.map((piece) =>
-    piece.id === bestCommander.id
-      ? { ...piece, king: true, promotedByVacuum: true }
-      : piece
-  );
 }
 
 export function advanceEnemySoldiersAfterPlayerTurn(state) {
@@ -454,6 +453,7 @@ export function advanceEnemySoldiersAfterPlayerTurn(state) {
   return {
     ...state,
     pieces,
+    voidCells: [],
     message: `${state.message} Enemy soldiers advance.`,
   };
 }

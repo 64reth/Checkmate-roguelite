@@ -4,6 +4,8 @@ import { getComboLabel } from '../game/comboSystem.js';
 import { getPerkById } from '../game/perks.js';
 import { getEnemyCap } from '../game/spawning.js';
 import { getRelicById } from '../game/shop.js';
+import { deploymentsRemaining } from '../game/army.js';
+import { getCurrentNode } from '../game/progression.js';
 
 export default function BattleHUD({ state, onRestart }) {
   const run = state.run ?? { encounter: 1, wave: 1, pressure: 1, momentum: 0, perks: [] };
@@ -18,6 +20,14 @@ export default function BattleHUD({ state, onRestart }) {
   const queuedReinforcements = run.queuedReinforcements ?? 0;
   const incomingLabel =
     queuedReinforcements > 0 ? (run.reinforcementDelay > 0 ? `${queuedReinforcements} next` : `${queuedReinforcements} ready`) : '0';
+  const formationsThisWave = run.formationsThisWave ?? 3;
+  const formationsSpawned = run.formationsSpawned ?? 0;
+  const formationsRemaining = Math.max(0, formationsThisWave - formationsSpawned);
+  const deploysLeft = deploymentsRemaining(state);
+  const currentNode = getCurrentNode(run);
+  const quotaProgress = Math.min(100, Math.round(((run.roundScore ?? 0) / Math.max(1, run.roundQuota ?? 1)) * 100));
+  const movesLeft = run.movesLeft ?? 0;
+  const moveState = movesLeft <= 2 ? 'critical' : movesLeft <= 5 ? 'warning' : 'calm';
 
   return (
     <aside className="hud">
@@ -26,15 +36,32 @@ export default function BattleHUD({ state, onRestart }) {
         <button className="restart-button" onClick={onRestart}>Restart</button>
       </div>
 
+      <div className={`moves-panel ${moveState}`}>
+        <span>Moves Left</span>
+        <strong>{movesLeft}</strong>
+        <small>{moveState === 'critical' ? 'Critical' : moveState === 'warning' ? 'Warning' : 'Plan the chain'}</small>
+      </div>
+
       <div className={`combo-panel intensity-${state.combo.current}`}>
         <span className="combo-label">{comboLabel}</span>
         <strong>{state.combo.current}x</strong>
-        <small>Best chain {state.combo.best}x</small>
+        <small>
+          Best streak {state.combo.best}x
+          {state.combo.lastGain > 0 ? ` / +${state.combo.lastGain}` : ''}
+          {state.combo.lastGain < 0 ? ` / ${state.combo.lastGain}` : ''}
+        </small>
+      </div>
+
+      <div className="quota-panel">
+        <span>Quota</span>
+        <strong>{run.roundScore ?? 0}</strong>
+        <small>Target {run.roundQuota ?? 0} / {quotaProgress}%</small>
+        <i style={{ width: `${quotaProgress}%` }} />
       </div>
 
       <div className="stat-grid">
         <div>
-          <span>Score</span>
+          <span>Total Score</span>
           <strong>{state.score}</strong>
         </div>
         <div>
@@ -42,8 +69,16 @@ export default function BattleHUD({ state, onRestart }) {
           <strong>{run.coins ?? 0}</strong>
         </div>
         <div>
-          <span>Wave</span>
-          <strong>{run.wave}</strong>
+          <span>Round</span>
+          <strong>{run.round}</strong>
+        </div>
+        <div>
+          <span>Node</span>
+          <strong>{currentNode?.label ?? 'Done'}</strong>
+        </div>
+        <div>
+          <span>Formations</span>
+          <strong>{formationsRemaining} left</strong>
         </div>
         <div>
           <span>Seed</span>
@@ -62,12 +97,16 @@ export default function BattleHUD({ state, onRestart }) {
           <strong>{run.momentum}</strong>
         </div>
         <div>
+          <span>Deploy</span>
+          <strong>{deploysLeft}</strong>
+        </div>
+        <div>
           <span>Threat</span>
           <strong>{run.pressure}/12</strong>
         </div>
         <div>
           <span>Incoming</span>
-          <strong>{incomingLabel}</strong>
+          <strong>{run.activeFormationId ? 'Active' : incomingLabel}</strong>
         </div>
       </div>
 

@@ -61,6 +61,7 @@ export function canSelectReserve(state, reserveId) {
     !state.forcedPieceId &&
     !playerMustCapture(state) &&
     state.army.reserve.some((piece) => piece.id === reserveId) &&
+    deploymentsRemaining(state) > 0 &&
     getDeployableCells(state).length > 0
   );
 }
@@ -69,15 +70,21 @@ export function getDeployableCells(state) {
   if (state.phase !== 'playing' || state.turn !== PLAYERS.player || state.forcedPieceId) return [];
   if (playerMustCapture(state)) return [];
   if (getArmyCount(state).active >= state.army.activeCap) return [];
+  if (deploymentsRemaining(state) <= 0) return [];
 
   const cells = [];
   for (let row = BOARD_SIZE - 2; row < BOARD_SIZE; row += 1) {
     for (let col = 0; col < BOARD_SIZE; col += 1) {
       if ((row + col) % 2 === 0 || getPieceAt(state.pieces, row, col)) continue;
+      if (isVoidCell(state, row, col)) continue;
       cells.push({ row, col, type: 'deploy' });
     }
   }
   return cells;
+}
+
+function isVoidCell(state, row, col) {
+  return false;
 }
 
 function playerMustCapture(state) {
@@ -87,13 +94,14 @@ function playerMustCapture(state) {
 export function deployReservePiece(state, row, col) {
   const reservePiece = state.army.reserve.find((piece) => piece.id === state.army.selectedReserveId);
   const deployable = getDeployableCells(state).some((cell) => cell.row === row && cell.col === col);
-  if (!reservePiece || !deployable) return state;
+  if (!reservePiece || !deployable) return { ...state, lastDeployedPieceId: null };
 
   const piece = createPiece(reservePiece.id.replace('r', 'p-reserve-'), PLAYERS.player, row, col, reservePiece.king, reservePiece.type);
+  const deployedPiece = { ...piece, shielded: reservePiece.shielded, fresh: true };
 
   return {
     ...state,
-    pieces: [...state.pieces, { ...piece, shielded: reservePiece.shielded }],
+    pieces: [...state.pieces, deployedPiece],
     army: {
       ...state.army,
       reserve: state.army.reserve.filter((candidate) => candidate.id !== reservePiece.id),
@@ -102,7 +110,13 @@ export function deployReservePiece(state, row, col) {
     selectedPieceId: null,
     combo: state.combo,
     turn: PLAYERS.enemy,
+    lastDeployedPieceId: deployedPiece.id,
     message: `${reservePiece.name} deployed. The army reshapes the board.`,
     eventId: state.eventId + 1,
   };
+}
+
+export function deploymentsRemaining(state) {
+  const limit = (state.run?.deploymentsPerWave ?? 1) + (state.run?.relics?.includes('reinforcement-doctrine') ? 1 : 0);
+  return Math.max(0, limit - (state.run?.deploymentsUsed ?? 0));
 }

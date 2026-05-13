@@ -2,8 +2,8 @@ import { BOARD_SIZE, PLAYERS } from './constants.js';
 import { getPieceById } from './board.js';
 import { applyMove, getCapturesForPiece } from './rules.js';
 import { getComboScore } from './comboSystem.js';
-import { getCaptureScore, getRuleModifiers, getSpecialCaptureBonus } from './perks.js';
-import { getCaptureCoinReward, getChainCoinBonus } from './shop.js';
+import { getCaptureScore, getComboStartBonus, getRuleModifiers, getSpecialCaptureBonus } from './perks.js';
+import { getCaptureCoinReward, getCaptureStreakBonus, getChainCoinBonus } from './shop.js';
 
 export function getCaptureRoutes(state, pieceId) {
   const piece = getPieceById(state.pieces, pieceId);
@@ -67,15 +67,35 @@ function createRoute(state, moves, finalPieces, comboStart) {
   let score = 0;
   let coins = 0;
   let combo = comboStart;
+  let previewPieces = state.pieces;
+  let previewRun = { ...state.run };
 
   moves.forEach((move) => {
-    const capturedPiece = getPieceById(state.pieces, move.capturedPieceId);
-    combo += 1 + getSpecialCaptureBonus(capturedPiece);
-    score += getCaptureScore(getComboScore(combo), state, move, combo);
-    coins += getCaptureCoinReward(state, move, combo);
+    const previewState = { ...state, pieces: previewPieces, run: previewRun, combo: { ...state.combo, current: combo } };
+    const capturedPiece = getPieceById(previewPieces, move.capturedPieceId);
+    const mover = getPieceById(previewPieces, move.pieceId);
+    combo +=
+      1 +
+      getComboStartBonus(previewState) +
+      getSpecialCaptureBonus(capturedPiece) +
+      getCaptureStreakBonus(previewState, move);
+    score += getCaptureScore(getComboScore(combo), previewState, move, combo);
+    if (mover?.fresh) score += 75;
+    coins += getCaptureCoinReward(previewState, move, combo);
+
+    const moved = applyMove(previewPieces, move, getRuleModifiers(previewState));
+    previewPieces = moved.pieces.map((piece) => (piece.id === move.pieceId ? { ...piece, fresh: false } : piece));
+    previewRun = {
+      ...previewRun,
+      firstCaptureTaken: true,
+      verticalDoctrineClaimed:
+        previewRun.verticalDoctrineClaimed ||
+        (previewRun.relics?.includes('vertical-doctrine') && move.captureDirection?.[1] === 0),
+      chainRelayPrimed: mover?.fresh ? false : previewRun.chainRelayPrimed,
+    };
   });
 
-  coins += getChainCoinBonus(state, moves.length);
+  coins += getChainCoinBonus({ ...state, pieces: previewPieces, run: previewRun, combo: { ...state.combo, current: combo } }, moves.length, combo);
 
   const landing = moves[moves.length - 1].to;
   const captured = moves.map((move) => move.capturedPieceId);
@@ -87,11 +107,16 @@ function createRoute(state, moves, finalPieces, comboStart) {
     captured,
     landing,
     comboLength: moves.length,
+    projectedStreak: combo,
     estimatedScore: score,
     estimatedCoins: coins,
     estimatedMomentum: Math.min(20, state.run.momentum + moves.length + Math.floor(moves.length / 2)),
     safety: getLandingSafety(finalPieces, landing),
-    synergy: moves.some((move) => move.perk) || moves.some((move) => move.captureDirection?.[0] === 0) ? 1 : 0,
+    synergy:
+      moves.some((move) => move.perk) ||
+      moves.some((move) => move.captureDirection?.[0] === 0 || move.captureDirection?.[1] === 0)
+        ? 1
+        : 0,
   };
 }
 

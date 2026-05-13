@@ -12,8 +12,10 @@ function directionsFor(piece, modifiers = {}) {
 
   if (modifiers.forCapture) {
     directions = appendCaptureDirections(directions, modifiers.captureDirections);
-    if (piece.owner === PLAYERS.player && modifiers.horizontalCapture) {
+    if (piece.owner === PLAYERS.player) {
       directions = appendCaptureDirections(directions, [
+        [-1, 0],
+        [1, 0],
         [0, -1],
         [0, 1],
       ]);
@@ -50,6 +52,7 @@ export function getMovesForPiece(pieces, piece, modifiers = {}) {
       capturedPieceId: null,
     }))
     .filter((move) => isInsideBoard(move.to.row, move.to.col))
+    .filter((move) => !isVoidCell(modifiers, move.to.row, move.to.col))
     .filter((move) => !getPieceAt(pieces, move.to.row, move.to.col));
 }
 
@@ -64,7 +67,7 @@ export function getCapturesForPiece(pieces, piece, modifiers = {}) {
       const landingCol = piece.col + colStep * 2;
       const jumpedPiece = getPieceAt(pieces, jumpedRow, jumpedCol);
 
-      if (!isInsideBoard(landingRow, landingCol) || !jumpedPiece || jumpedPiece.owner === piece.owner) {
+      if (!isInsideBoard(landingRow, landingCol) || isVoidCell(modifiers, landingRow, landingCol) || !jumpedPiece || jumpedPiece.owner === piece.owner) {
         return [];
       }
 
@@ -85,6 +88,7 @@ export function getCapturesForPiece(pieces, piece, modifiers = {}) {
         piece.owner === PLAYERS.player &&
         (modifiers.vaultGear || pieceType.vaultCapture) &&
         isInsideBoard(extendedRow, extendedCol) &&
+        !isVoidCell(modifiers, extendedRow, extendedCol) &&
         !getPieceAt(pieces, extendedRow, extendedCol)
       ) {
         moves.push({
@@ -101,6 +105,10 @@ export function getCapturesForPiece(pieces, piece, modifiers = {}) {
       return moves;
     })
     .filter(Boolean);
+}
+
+function isVoidCell(modifiers, row, col) {
+  return false;
 }
 
 export function getLegalMovesForOwner(pieces, owner, forcedPieceId = null, modifiers = {}) {
